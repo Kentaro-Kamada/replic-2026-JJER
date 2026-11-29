@@ -1,0 +1,14 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+.venv/
+*cache/
+*files/
+/.quarto/
+01_rawdata/
+02_middle/
+
+**/*.quarto_ipynb
+
+!docs/**/*files/

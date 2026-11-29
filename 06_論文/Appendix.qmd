@@ -1,0 +1,257 @@
+## @sfig-cluster-quality-color {#sec-cluster-quality-color}
+
+::: {#sfig-cluster-quality-color}
+
+```{r}
+#| label: appendix-cluster-quality-color
+#| fig-width: 8
+#| fig-height: 5
+
+clust_quality |> 
+  pluck('stats') |> 
+  mutate(
+    clusters = row_number() + 1,
+    # HCは指標を反転させる
+    HC = -HC
+  ) |> 
+  mutate(across(PBC:HC, \(x) scales::rescale(x, to = c(0, 1)))) |> 
+  pivot_longer(cols = !clusters, names_to = 'stat', values_to = 'value') |> 
+  filter(stat %in% c('ASWw', 'PBC', 'HGSD', 'HC')) |>
+  ggplot(aes(clusters, value, group = stat, color = stat))+
+  geom_line()+
+  geom_point(aes(shape = stat), size = 2)+
+  scale_color_viridis_d()+
+  labs(
+    x = 'クラスター数',
+    y = 'クラスター品質',
+    shape = 'クラスター品質指標',
+    color = 'クラスター品質指標',
+    caption = 'ASWw: Average Silhouette Width for weighted sample, PBC: Point Biserial Correlation, HGSD: Hubert\'s Somers\' D, HC: Hubert\'s C\nASWw、PBC、HGSDは値が大きいほど、HCは値が小さいほどクラスター解の質が高い。\n図では比較を容易にするため、HCを反転したうえで、各指標を0から1の範囲に正規化して示した。'
+  )+
+  theme(
+    legend.position = 'bottom'
+  )
+```
+
+クラスター数ごとのクラスター品質指標
+
+:::
+
+## @sfig-seq-cluster-color {#sec-seq-cluster-color}
+
+::: {#sfig-seq-cluster-color}
+
+```{r}
+#| label: appendix-seq-cluster-color
+#| fig-width: 8
+#| fig-height: 12
+
+# 大学生の生活時間類型
+res_seq_cluster |> 
+  ggplot(aes(x, value, fill = state, group = state))+
+  geom_area()+
+  scale_fill_brewer(palette = 'Paired', direction = -1)+
+  scale_x_continuous(
+    name = '',
+    breaks = seq(0, 96, 24),
+    labels = \(x) str_c((x*15) %/% 60, ':', str_pad((x*15) %% 60, 2, pad = '0')),
+    expand = expansion(mult = c(0, 0))
+  )+
+  scale_y_continuous(name = 'Propotion', expand = expansion(mult = c(0, 0)))+
+  facet_wrap(vars(grouplab), ncol = 2, scales = 'free_x')+
+  labs(fill = '活動')+
+  guides(
+    fill = guide_legend(reverse = TRUE)
+  )+
+  theme(
+    legend.position = 'bottom', 
+  )
+
+```
+
+大学生の生活時間パターン（カラー）
+
+:::
+
+## @sfig-group-change-weekday-color {#sec-group-change-weekday-color}
+
+::: {#sfig-group-change-weekday-color}
+
+```{r}
+#| label: appendix-group-change-weekday-color
+#| fig-width: 8
+#| fig-height: 5
+
+# 平日の割合
+df_seq |> 
+  mutate(type = type) |> 
+  filter(曜日区分 == 'Weekday') |> 
+  mutate(
+    type = fct_collapse(
+      type,
+      アルバイト = c('日中アルバイト', '夜間アルバイト'),
+      夜更かし = c('夜遊び', '夜更かし・メディア'),
+      余暇 = c('スポーツ', '交際・付き合い', '趣味・娯楽', '休養')
+    ) |>
+      fct_relevel('大学', '午後から勉強', '大学からアルバイト', 'アルバイト', '夜更かし', '余暇')
+  ) |>
+  summarise(n = sum(weight), .by = c(year, type)) |> 
+  mutate(prop = n / sum(n), .by = year) |> 
+  ggplot(aes(x = prop, y = factor(year) |> fct_rev(), fill = type)) +
+  geom_col(
+    position = 'fill', 
+    color = 'black'
+  ) +
+  geom_label(
+    data = \(data) data |> filter(year != 2016 | type != '夜更かし'),
+    aes(label = scales::percent(prop, accuracy = 0.1), group = type),
+    size = 2.5,
+    position = position_fill(vjust = 0.5),
+    fill = 'white',
+    show.legend = FALSE
+  ) +
+  scale_fill_brewer(palette = 'Paired') +
+scale_x_reverse(breaks = seq(0, 1, 0.2), label = \(x) 1 - x, expand = expansion(mult = c(0, 0)))+
+  labs(
+    subtitle = test_label_weekday,
+    x = 'Proportion', 
+    y = 'Year',
+    fill = 'Clusters',
+    caption = '2016年の「夜更かし」の割合：0.3％\n視認性を高めるため、図では以下の生活時間類型を統合して表示した。Rao-Scott補正付きカイ二乗検定は統合前の11類型を用いて実施した。\nアルバイト：「日中アルバイト」と「夜間アルバイト」を統合\n夜更かし：「夜遊び」と「夜更かし・メディア」を統合\n余暇：「スポーツ」「交際・付き合い」「趣味・娯楽」「休養」を統合'
+  )+
+  theme(
+    legend.position = 'bottom',
+    legend.key.size = unit(1.5, 'lines'),
+    plot.subtitle = element_text(hjust = 1, size = 8, margin = margin(b = 4))
+  )
+
+```
+
+生活時間パターンの時代変化（平日・カラー）
+
+:::
+
+## @sfig-group-change-weekend-color {#sec-group-change-weekend-color}
+
+::: {#sfig-group-change-weekend-color}
+
+```{r}
+#| label: appendix-group-change-weekend-color
+#| fig-width: 8
+#| fig-height: 5
+
+# 休日の割合
+
+df_seq |> 
+  mutate(type = type) |> 
+  filter(曜日区分 == 'Weekend') |> 
+  summarise(n = sum(weight), .by = c(year, type)) |> 
+  mutate(prop = n / sum(n), .by = year) |> 
+  ggplot(aes(x = prop, y = factor(year) |> fct_rev(), fill = type)) +
+  geom_col(
+    position = 'fill', 
+    color = 'black'
+  ) +  
+  geom_label(
+    aes(label = scales::percent(prop, accuracy = 0.1), group = type),
+    size = 2.5,
+    position = position_fill(vjust = 0.5),
+    fill = 'white',
+    show.legend = FALSE
+  ) +
+  scale_fill_brewer(palette = 'Paired') +
+  scale_x_reverse(breaks = seq(0, 1, 0.2), label = \(x) 1 - x, expand = expansion(mult = c(0, 0)))+
+  labs(
+    subtitle = test_label_weekend,
+    x = 'Proportion', 
+    y = 'Year',
+    fill = 'Clusters',
+  )+
+  theme(
+    legend.position = 'bottom',
+    legend.key.size = unit(1.5, 'lines'),
+    plot.subtitle = element_text(hjust = 1, size = 8, margin = margin(b = 4))
+  )
+
+```
+
+生活時間パターンの時代変化（休日・カラー）
+
+:::
+
+
+## @sfig-sample-weight-color {#sec-sample-weight-color}
+
+::: {#sfig-sample-weight-color}
+
+```{r}
+#| label: appendix-sample-weight-color
+#| fig-subcap: 
+#|   - ウェイトなし
+#|   - 標本ウェイト
+#|   - 正規化ウェイト
+#| layout-ncol: 3
+#| fig-width: 4
+#| fig-height: 6
+
+# サンプルそのままだと，1990年代の休日サンプルが多い
+df_seq |> 
+  ggplot()+
+  geom_mosaic(aes(x = product(year, 曜日区分), fill = 曜日区分), show.legend = FALSE)+
+  labs(y = '')
+
+df_seq |> 
+  ggplot()+
+  geom_mosaic(aes(x = product(year, 曜日区分), fill = 曜日区分, weight = weight), show.legend = FALSE)+
+  labs(y = '')
+
+# 正規化ウェイトを使うと，どの層も同じ割合になる
+df_seq |> 
+  ggplot()+
+  geom_mosaic(aes(x = product(year, 曜日区分), fill = 曜日区分, weight = weight_normalize), show.legend = FALSE)+
+  labs(y = '')
+
+
+```
+
+ウェイトの有無による各カテゴリの割合の変化
+
+:::
+
+
+
+## @sfig-cluster-9 {#sec-cluster-9}
+
+::: {#sfig-cluster-9}
+
+```{r}
+#| label: appendix-cluster-9
+#| fig-width: 8
+#| fig-height: 12
+
+plot_cluster_9
+```
+
+クラスター数9の結果
+
+:::
+
+## @sfig-cluster-10 {#sec-cluster-10}
+
+::: {#sfig-cluster-10}
+
+```{r}
+#| label: appendix-cluster-10
+#| fig-width: 8
+#| fig-height: 12
+
+plot_cluster_10
+```
+
+クラスター数10の結果
+
+:::
+
+
+
+

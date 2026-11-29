@@ -1,0 +1,299 @@
+
+## パッケージの読み込み
+
+```{r}
+
+library(tidyverse)
+library(TraMineR)
+library(WeightedCluster)
+library(srvyr)
+library(ggseqplot)
+library(ggmosaic)
+library(ggdendro)
+library(ggpattern)
+library(patchwork)
+
+set.seed(4637)
+
+theme_set(
+  theme_bw(base_family = 'Hiragino Sans', base_size = 10)
+)
+
+
+```
+
+## データの読み込み
+
+
+```{r}
+
+data <- read_rds('02_middle/shakaityo.rds') |>
+  # 系列分析と検定用データの対応づけに使う連番
+  mutate(num = row_number())
+
+```
+
+## データの整理
+
+```{r}
+df_seq <- 
+  data |> 
+  # 大学生・大学院生に絞る
+  filter(教育 %in% c('大学・大学院', '大学', '大学院')) |> 
+  # 19歳以下に絞る（1・2年生）
+  filter(年齢 == '15-19歳') |> 
+  mutate(
+    曜日区分 = case_match(
+      曜日区分,
+      '平日' ~ 'Weekday',
+      '休日' ~ 'Weekend'
+    ),
+  ) |> 
+  # weightの正規化（year*曜日のセルが均等になるように）
+  mutate(
+    weight_normalize = weight / sum(weight),
+    .by = c(year, 曜日区分)
+  ) 
+
+```
+
+## 系列データの作成
+
+```{r}
+
+# sequenceに使う変数指定
+seqind <- tidyselect::eval_select(matches('行動時間\\d+'), df_seq)
+seqdata <- seqdef(df_seq, var = seqind, xtstep = 6, weights = df_seq$weight_normalize)
+
+```
+
+## DHD距離の算出
+
+```{r}
+
+# 距離の算出（Dynamic Hamming Distance）
+res_dhd <- seqdist(seqdata, method = "DHD")
+
+```
+
+## クラスタリング
+
+```{r}
+
+# 階層的クラスタリング（ward法）
+wardCluster <- hclust(as.dist(res_dhd), method="ward.D2", members = df_seq$weight_normalize)
+
+```
+
+## クラスタリングの品質評価指標の計算
+
+```{r}
+
+# cluster quality（5分-10分くらい）
+clust_quality <-
+  as.clustrange(
+    wardCluster,
+    diss = res_dhd,
+    weights = df_seq$weight_normalize,
+    ncluster = 15
+  )
+
+```
+
+## クラスタリング結果の可視化
+
+```{r}
+# クラスターのラベル付け
+type <- 
+  cutree(wardCluster, k = 11) |> 
+  factor() |> 
+  fct_recode(
+    `午後から勉強` = '1',
+    `日中アルバイト` = '2',
+    `交際・付き合い` = '3',
+    `夜遊び` = '4',
+    `大学` = '5',
+    `休養` = '6',
+    `趣味・娯楽` = '7',
+    `大学からアルバイト` = '8',
+    `夜更かし・メディア` = '9',
+    `スポーツ` = '10',
+    `夜間アルバイト` = '11'
+  ) |>
+  fct_relevel('大学', '午後から勉強', '大学からアルバイト', '日中アルバイト', '夜間アルバイト', '夜遊び', '夜更かし・メディア', '休養', 'スポーツ', '交際・付き合い', '趣味・娯楽')
+
+# クラスタごとのシーケンスプロット用データ作成
+res_seq_cluster <-
+  ggseqdplot(seqdata, group = type)$data |> 
+  # カテゴリ統合
+  mutate(
+    x = as.numeric(x) - 1,
+    state = fct_collapse(
+      state,
+      学習 = c('学業', '学習・研究（学業以外）'),
+      休養 = c('休養・くつろぎ'),
+      その他 = c('その他', '身の回りの用事', '買い物', '家事', '介護・看護', '育児', '移動（通勤・通学を除く）', '受診・療養', 'ボランティア活動・社会参加活動', '食事', '通勤・通学'),
+      睡眠 = '睡眠',
+      `趣味・娯楽` = '趣味・娯楽',
+      `交際・付き合い` = '交際・付き合い',
+      スポーツ = 'スポーツ',
+      仕事 = '仕事',
+      `テレビ・ラジオ・新聞・雑誌` = 'テレビ・ラジオ・新聞・雑誌',
+    ) |> 
+      fct_relevel('睡眠', '学習', '仕事', '休養', '趣味・娯楽', '交際・付き合い', 'スポーツ', 'テレビ・ラジオ・新聞・雑誌', 'その他') |>
+      fct_rev(),
+    grouplab = fct_relabel(grouplab, \(x) str_replace(x, '\\(weighted n=(\\d+\\.*\\d*)\\)', ''))
+  ) |> 
+  summarise(
+    value = sum(value), 
+    .by = c(group, state, k, x, grouplab)
+  )
+
+```
+
+## Rao-Scott補正付きカイ二乗検定の実施
+
+```{r}
+
+# 検定のためのデータセット
+df_design <- 
+  data |> 
+  # 年度ごとに世帯番号を一意にするために、年度と世帯番号を組み合わせた変数を作成
+  mutate(
+    year = factor(year),
+    household_wave = fct_cross(year, factor(id_household))
+  ) |> 
+  # 類型を追加
+  left_join(
+    df_seq |> mutate(type = type) |> select(num, type),
+    by = join_by(num)
+  ) |> 
+  # surveyデザインの指定
+  as_survey_design(ids = household_wave, weights = weight) |> 
+  # 大学生・大学院生に絞る
+  filter(教育 %in% c('大学・大学院', '大学', '大学院')) |> 
+  # 19歳以下に絞る（1・2年生）
+  filter(年齢 == '15-19歳')
+
+test_weekday <- 
+  df_design |> 
+  filter(曜日区分 == '平日') |> 
+  svychisq(~ year + type, design = _, statistic = 'Chisq')
+
+test_weekend <- 
+  df_design |> 
+  filter(曜日区分 == '休日') |> 
+  svychisq(~ year + type, design = _, statistic = 'Chisq')
+
+format_chisq_label <- function(test) {
+  statistic <- scales::number(test$statistic, accuracy = 0.01, big.mark = '')
+  df <- scales::number(test$parameter, accuracy = 1, big.mark = '')
+  p <- scales::pvalue(test$p.value, accuracy = 0.001)
+  p_expression <- if (startsWith(p, '<')) {
+    str_glue('italic(p) < {str_remove(p, "^<")}')
+  } else {
+    str_glue('italic(p) == {p}')
+  }
+
+  parse(text = str_glue(
+    '"Rao–Scott補正付きカイ二乗検定：" ~ chi^2 == {statistic} * "," ~~ italic(df) == {df} * "," ~~ {p_expression}'
+  ))
+}
+
+test_label_weekday <- format_chisq_label(test_weekday)
+test_label_weekend <- format_chisq_label(test_weekend)
+
+```
+
+## 9クラスタと10クラスタのラベル付けと可視化
+
+```{r}
+# クラスタリング結果を可視化する関数
+cluster_plot <- function(seqdata, wardCluster) {
+  ggseqdplot(seqdata, group = wardCluster)$data |> 
+    # カテゴリ統合
+    mutate(
+      x = as.numeric(x) - 1,
+      state = fct_collapse(
+        state,
+        学習 = c('学業', '学習・研究（学業以外）'),
+        休養 = c('休養・くつろぎ'),
+        その他 = c('その他', '身の回りの用事', '買い物', '家事', '介護・看護', '育児', '移動（通勤・通学を除く）', '受診・療養', 'ボランティア活動・社会参加活動', '食事', '通勤・通学'),
+        睡眠 = '睡眠',
+        `趣味・娯楽` = '趣味・娯楽',
+        `交際・付き合い` = '交際・付き合い',
+        スポーツ = 'スポーツ',
+        仕事 = '仕事',
+        `テレビ・ラジオ・新聞・雑誌` = 'テレビ・ラジオ・新聞・雑誌',
+      ) |> 
+        fct_relevel('睡眠', '学習', '仕事', '休養', '趣味・娯楽', '交際・付き合い', 'スポーツ', 'テレビ・ラジオ・新聞・雑誌', 'その他') |>
+        fct_rev(),
+      grouplab = fct_relabel(grouplab, \(x) str_replace(x, '\\(weighted n=(\\d+\\.*\\d*)\\)', ''))
+    ) |> 
+    summarise(
+      value = sum(value), 
+      .by = c(group, state, k, x, grouplab)
+    ) |> 
+    ggplot(aes(x, value, fill = state, group = state))+
+    geom_area()+
+    scale_fill_brewer(palette = 'Paired', direction = -1)+
+    scale_x_continuous(
+      name = '',
+      breaks = seq(0, 96, 24),
+      labels = \(x) str_c((x*15) %/% 60, ':', str_pad((x*15) %% 60, 2, pad = '0')),
+      expand = expansion(mult = c(0, 0))
+    )+
+    scale_y_continuous(name = 'Propotion', expand = expansion(mult = c(0, 0)))+
+    facet_wrap(vars(grouplab), ncol = 2, scales = 'free_x')+
+    labs(fill = '活動')+
+    guides(
+      fill = guide_legend(reverse = TRUE)
+    )+
+    theme(
+      legend.position = 'bottom', 
+    )
+}
+
+# 各クラスタ数でのラベル作成
+
+type10 <- 
+  cutree(wardCluster, k = 10) |> 
+  factor() |> 
+  fct_collapse(
+    `午後から勉強 + 夜更かし・メディア` = 1,
+    `日中アルバイト` = 2,
+    `交際・付き合い` = 3,
+    `夜遊び` = 4,
+    `大学` = 5,
+    `休養` = 6,
+    `趣味・娯楽` = 7,
+    `大学からアルバイト` = 8,
+    `スポーツ` = 9,
+    `夜間アルバイト` = 10,
+  ) |>
+    fct_relevel('大学', '午後から勉強 + 夜更かし・メディア', '大学からアルバイト', '日中アルバイト', '夜間アルバイト', '夜遊び', '休養', 'スポーツ', '交際・付き合い', '趣味・娯楽')
+
+type9 <- 
+  cutree(wardCluster, k = 9) |> 
+  factor() |> 
+  fct_collapse(
+    `午後から勉強 + 夜更かし・メディア` = 1,
+    `日中アルバイト` = 2,
+    `交際・付き合い` = 3,
+    `夜遊び` = 4,
+    `大学` = 5,
+    `休養` = 6,
+    `趣味・娯楽` = 7,
+    `大学からアルバイト + 夜間アルバイト` = 8,
+    `スポーツ` = 9,
+  ) |> 
+    fct_relevel('大学', '午後から勉強 + 夜更かし・メディア', '大学からアルバイト + 夜間アルバイト', '日中アルバイト', '夜遊び', '休養', 'スポーツ', '交際・付き合い', '趣味・娯楽')
+
+
+plot_cluster_9 <- cluster_plot(seqdata, type9)
+plot_cluster_10 <- cluster_plot(seqdata, type10)
+
+```
+
+
+

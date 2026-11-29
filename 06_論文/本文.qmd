@@ -1,0 +1,347 @@
+---
+title: 分析コード
+subtitle: 大学在学初期の生活時間はどう変化してきたのか：1991–2016年の平日・休日における行動パターンの構造分析
+author: Kentaro Kamada
+date: 2026-11-29
+fig-align: center
+fig-width: 9
+fig-height: 6
+crossref: 
+  fig-title: 図
+  tbl-title: 表
+  fig-prefix: 図
+  tbl-prefix: 表
+  custom:
+    - kind: float
+      key: sfig
+      reference-prefix: 付図
+      caption-prefix: 付図
+      caption-location: bottom
+    - kind: float
+      key: stbl
+      reference-prefix: 付表
+      caption-prefix: 付表
+      caption-location: top
+---
+
+# データの整理
+
+```{r}
+#| child: ./04_script/データ整理.qmd
+```
+
+# 前処理・分析
+
+```{r}
+#| child: ./06_論文/分析.qmd
+```
+
+# 分析結果
+
+## @fig-cluster-quality {#sec-cluster-quality}
+
+
+```{r}
+#| label: fig-cluster-quality
+#| fig-cap: クラスター数ごとのクラスター品質指標
+#| fig-width: 8
+#| fig-height: 5
+
+clust_quality |> 
+  pluck('stats') |> 
+  mutate(
+    clusters = row_number() + 1,
+    # HCは指標を反転させる
+    HC = -HC
+  ) |> 
+  mutate(across(PBC:HC, \(x) scales::rescale(x, to = c(0, 1)))) |> 
+  pivot_longer(cols = !clusters, names_to = 'stat', values_to = 'value') |> 
+  filter(stat %in% c('ASWw', 'PBC', 'HGSD', 'HC')) |>
+  ggplot(aes(clusters, value, group = stat))+
+  geom_line()+
+  geom_point(aes(shape = stat), size = 2)+
+  labs(
+    x = 'クラスター数',
+    y = 'クラスター品質',
+    shape = 'クラスター品質指標', 
+    caption = 'ASWw: Average Silhouette Width for weighted sample, PBC: Point Biserial Correlation, HGSD: Hubert\'s Somers\' D, HC: Hubert\'s C\nASWw、PBC、HGSDは値が大きいほど、HCは値が小さいほどクラスター解の質が高い。\n図では比較を容易にするため、HCを反転したうえで、各指標を0から1の範囲に正規化して示した。'
+  )+
+  theme(
+    legend.position = 'bottom'
+  )
+```
+
+
+## @fig-seq-cluster {#sec-seq-cluster}
+
+
+
+```{r}
+#| label: fig-seq-cluster
+#| fig-cap: 大学生の生活時間パターン
+#| fig-width: 8
+#| fig-height: 12
+
+# 大学生の生活時間類型
+res_seq_cluster |> 
+  ggplot(aes(x, value, fill = state, group = state))+
+  geom_area_pattern(
+    aes(pattern = state, pattern_angle = state),
+    pattern_density = 0.15,
+    pattern_spacing = 0.05,
+    pattern_size = 0.22,
+    linewidth = 0.25,
+    color = 'black'
+  )+
+  scale_fill_manual(
+    values = c(
+      睡眠 = grey(0.97),
+      学習 = grey(0.20),
+      仕事 = grey(0.80),
+      休養 = grey(0.30),
+      `趣味・娯楽` = grey(0.70),
+      `交際・付き合い` = grey(0.10),
+      スポーツ = grey(0.60),
+      `テレビ・ラジオ・新聞・雑誌` = grey(0.30),
+      その他 = grey(0.03)
+    )
+  )+
+  scale_pattern_manual(
+    values = c(
+      "睡眠"              = "none",
+      "学習"              = "stripe",
+      "仕事"              = "stripe",
+      "休養"              = "none",
+      "趣味・娯楽"        = "stripe",
+      "交際・付き合い"    = "circle",
+      "スポーツ"          = "circle",
+      "テレビ・ラジオ・新聞・雑誌"  = "stripe",
+      "その他"            = "none"        
+    )) +
+  scale_pattern_angle_manual(
+    values = c(
+      "睡眠"              = 0,    
+      "学習"              = 45,    
+      "仕事"              = -45,    
+      "休養"              = 0,  
+      "趣味・娯楽"        = 0,  
+      "交際・付き合い"    = 0,  
+      "スポーツ"          = 0,  
+      "テレビ・ラジオ・新聞・雑誌"  = 90,
+      "その他"            = 0
+    )
+  )+
+  scale_x_continuous(
+    name = '',
+    breaks = seq(0, 96, 24),
+    labels = \(x) str_c((x*15) %/% 60, ':', str_pad((x*15) %% 60, 2, pad = '0')),
+    expand = expansion(mult = c(0, 0))
+  )+
+  scale_y_continuous(name = 'Propotion', expand = expansion(mult = c(0, 0)))+
+  facet_wrap(vars(grouplab), ncol = 2, scales = 'free_x')+
+  labs(fill = '活動', pattern = '活動', pattern_angle = '活動')+
+  guides(
+    fill = guide_legend(reverse = TRUE), 
+    pattern = guide_legend(reverse = TRUE),
+    pattern_angle = guide_legend(reverse = TRUE)
+  )+
+  theme(
+    legend.position = 'bottom', 
+    legend.key.size = unit(1.5, 'lines'),
+    # panel.spacing.x = unit(1.5, 'lines')
+  )
+
+```
+
+
+## @fig-group-change-weekday {#sec-group-change-weekday}
+
+
+
+```{r}
+#| label: fig-group-change-weekday
+#| fig-cap: 生活時間パターンの時代変化（平日）
+#| fig-width: 8
+#| fig-height: 5
+
+# 平日の割合
+df_seq |> 
+  mutate(type = type) |> 
+  filter(曜日区分 == 'Weekday') |> 
+  mutate(
+    type = fct_collapse(
+      type,
+      アルバイト = c('日中アルバイト', '夜間アルバイト'),
+      夜更かし = c('夜遊び', '夜更かし・メディア'),
+      余暇 = c('スポーツ', '交際・付き合い', '趣味・娯楽', '休養')
+    ) |>
+      fct_relevel('大学', '午後から勉強', '大学からアルバイト', 'アルバイト', '夜更かし', '余暇')
+  ) |>
+  summarise(n = sum(weight), .by = c(year, type)) |> 
+  mutate(prop = n / sum(n), .by = year) |> 
+  ggplot(aes(x = prop, y = factor(year) |> fct_rev(), fill = type)) +
+  geom_col_pattern(
+    aes(pattern = type, pattern_angle = type),
+    pattern_density = 0.15,
+    pattern_spacing = 0.05,
+    pattern_size = 0.22,
+    linewidth = 0.25,
+    position = 'fill', 
+    color = 'black'
+  ) +
+  geom_label(
+    data = \(data) data |> filter(year != 2016 | type != '夜更かし'),
+    aes(label = scales::percent(prop, accuracy = 0.1), group = type),
+    size = 2.5,
+    position = position_fill(vjust = 0.5),
+    fill = 'white',
+    show.legend = FALSE
+  ) +
+  scale_fill_manual(
+    values = c(
+      大学 = grey(0.97),
+      午後から勉強 = grey(0.30),
+      大学からアルバイト = grey(0.80),
+      アルバイト = grey(0.30),
+      夜更かし = grey(0.70),
+      余暇 = grey(0.20)
+    )
+  )+
+  scale_pattern_manual(
+    values = c(
+      大学 = 'none',
+      午後から勉強 = 'none',
+      大学からアルバイト = 'none',
+      アルバイト = 'stripe',
+      夜更かし = 'circle',
+      余暇 = 'stripe'
+    )
+  ) +
+  scale_pattern_angle_manual(
+    values = c(
+      大学 = 0,    
+      午後から勉強 = 0,    
+      大学からアルバイト = 0,    
+      アルバイト = 45,
+      夜更かし = 0,
+      余暇 = -45
+    )
+  )+
+  scale_x_reverse(breaks = seq(0, 1, 0.2), label = \(x) 1 - x, expand = expansion(mult = c(0, 0)))+
+  labs(
+    subtitle = test_label_weekday,
+    x = 'Proportion', 
+    y = 'Year',
+    fill = 'Clusters',
+    pattern = 'Clusters',
+    pattern_angle = 'Clusters',
+    caption = '2016年の「夜更かし」の割合：0.3％\n視認性を高めるため、図では以下の生活時間類型を統合して表示した。Rao-Scott補正付きカイ二乗検定は統合前の11類型を用いて実施した。\nアルバイト：「日中アルバイト」と「夜間アルバイト」を統合\n夜更かし：「夜遊び」と「夜更かし・メディア」を統合\n余暇：「スポーツ」「交際・付き合い」「趣味・娯楽」「休養」を統合'
+  )+
+  theme(
+    legend.position = 'bottom',
+    legend.key.size = unit(1.5, 'lines'),
+    plot.subtitle = element_text(hjust = 1, size = 8, margin = margin(b = 4))
+  )
+
+```
+
+
+## @fig-group-change-weekend {#sec-group-change-weekend}
+
+```{r}
+#| label: fig-group-change-weekend
+#| fig-cap: 生活時間パターンの時代変化（休日）
+#| fig-width: 8
+#| fig-height: 5
+
+# 休日の割合
+
+df_seq |> 
+  mutate(type = type) |> 
+  filter(曜日区分 == 'Weekend') |> 
+  summarise(n = sum(weight), .by = c(year, type)) |> 
+  mutate(prop = n / sum(n), .by = year) |> 
+  ggplot(aes(x = prop, y = factor(year) |> fct_rev(), fill = type)) +
+  geom_col_pattern(
+    aes(pattern = type, pattern_angle = type),
+    pattern_density = 0.15,
+    pattern_spacing = 0.05,
+    pattern_size = 0.2,
+    position = 'fill', 
+    color = 'black'
+  ) +  
+  geom_label(
+    aes(label = scales::percent(prop, accuracy = 0.1), group = type),
+    size = 2.5,
+    position = position_fill(vjust = 0.5),
+    fill = 'white',
+    show.legend = FALSE
+  ) +
+  scale_fill_manual(
+    values = c(
+      大学 = grey(0.97),
+      午後から勉強 = grey(0.30),
+      大学からアルバイト = grey(0.80),
+      日中アルバイト = grey(0.97),
+      夜間アルバイト = grey(0.20),
+      夜遊び = grey(0.97),
+      `夜更かし・メディア` = grey(0.20),
+      休養 = grey(0.97),
+      スポーツ = grey(0.70),
+      `交際・付き合い` = grey(0.30),
+      `趣味・娯楽` = grey(0.10)
+    )
+  )+
+  scale_pattern_manual(
+    values = c(
+      大学 = 'none',
+      午後から勉強 = 'none',
+      大学からアルバイト = 'none',
+      日中アルバイト = 'stripe',
+      夜間アルバイト = 'stripe',
+      夜遊び = 'circle',
+      `夜更かし・メディア` = 'circle',
+      休養 = 'stripe',
+      スポーツ = 'stripe',
+      `交際・付き合い` = 'stripe',
+      `趣味・娯楽` = 'stripe'
+    )
+  ) +
+  scale_pattern_angle_manual(
+    values = c(
+      大学 = 0,    
+      午後から勉強 = 0,    
+      大学からアルバイト = 0,    
+      日中アルバイト = 45,
+      夜間アルバイト = 45,
+      夜遊び = 0,
+      `夜更かし・メディア` = 0,
+      休養 = -45,
+      スポーツ = -45,
+      `交際・付き合い` = -45,
+      `趣味・娯楽` = -45
+    )
+  )+
+  scale_x_reverse(breaks = seq(0, 1, 0.2), label = \(x) 1 - x, expand = expansion(mult = c(0, 0)))+
+  labs(
+    subtitle = test_label_weekend,
+    x = 'Proportion', 
+    y = 'Year',
+    fill = 'Clusters',
+    pattern = 'Clusters',
+    pattern_angle = 'Clusters',
+  )+
+  theme(
+    legend.position = 'bottom',
+    legend.key.size = unit(1.5, 'lines'),
+    plot.subtitle = element_text(hjust = 1, size = 8, margin = margin(b = 4))
+  )
+
+```
+
+
+# Appendix
+
+```{r}
+#| child: ./06_論文/Appendix.qmd
+```
