@@ -6,8 +6,6 @@
 *cache/
 *files/
 /.quarto/
-01_rawdata/
-02_middle/
 
 **/*.quarto_ipynb
 
